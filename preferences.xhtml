@@ -1,0 +1,117 @@
+<vbox
+	xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
+	xmlns:html="http://www.w3.org/1999/xhtml"
+>
+	<groupbox>
+		<label value="Sync filter" />
+			<html:label style="display: flex; align-items: center; gap: 0.6em; cursor: pointer;">
+					<html:input
+						id="annotation-note-sync-filter-by-color"
+						type="checkbox"
+						onclick="AnnotationNoteSyncPreferences.handleLiveSettingChange('filter');"
+						onchange="AnnotationNoteSyncPreferences.handleLiveSettingChange('filter');"
+					/>
+				<html:span>Only sync annotations with selected colors</html:span>
+			</html:label>
+			<html:p>
+				When enabled, only annotations with the selected highlight colors create or refresh synced notes.
+				By default, no colors are selected, so automatic syncing stays inactive until you choose one.
+			</html:p>
+			<label value="Colors to sync" />
+			<vbox
+				id="annotation-note-sync-color-options"
+				style="margin-top: 0.5em; opacity: 0.55; pointer-events: none;"
+			>
+				<html:label style="display: flex; align-items: center; gap: 0.45em; cursor: pointer;">
+					<html:input id="annotation-note-sync-color-yellow" data-color="#ffd400" type="checkbox" disabled="disabled" onclick="AnnotationNoteSyncPreferences.handleLiveSettingChange('color');" onchange="AnnotationNoteSyncPreferences.handleLiveSettingChange('color');" />
+					<html:span style="display: inline-block; width: 1em; height: 1em; border-radius: 999px; border: 1px solid rgba(0, 0, 0, 0.18); background: #ffd400; margin-right: 0.45em;"></html:span>
+					<html:span>Yellow (#ffd400)</html:span>
+				</html:label>
+				<html:label style="display: flex; align-items: center; gap: 0.45em; cursor: pointer;">
+					<html:input id="annotation-note-sync-color-red" data-color="#ff6666" type="checkbox" disabled="disabled" onclick="AnnotationNoteSyncPreferences.handleLiveSettingChange('color');" onchange="AnnotationNoteSyncPreferences.handleLiveSettingChange('color');" />
+					<html:span style="display: inline-block; width: 1em; height: 1em; border-radius: 999px; border: 1px solid rgba(0, 0, 0, 0.18); background: #ff6666; margin-right: 0.45em;"></html:span>
+					<html:span>Red (#ff6666)</html:span>
+				</html:label>
+				<html:label style="display: flex; align-items: center; gap: 0.45em; cursor: pointer;">
+					<html:input id="annotation-note-sync-color-green" data-color="#5fb236" type="checkbox" disabled="disabled" onclick="AnnotationNoteSyncPreferences.handleLiveSettingChange('color');" onchange="AnnotationNoteSyncPreferences.handleLiveSettingChange('color');" />
+					<html:span style="display: inline-block; width: 1em; height: 1em; border-radius: 999px; border: 1px solid rgba(0, 0, 0, 0.18); background: #5fb236; margin-right: 0.45em;"></html:span>
+					<html:span>Green (#5fb236)</html:span>
+				</html:label>
+				<html:label style="display: flex; align-items: center; gap: 0.45em; cursor: pointer;">
+					<html:input id="annotation-note-sync-color-blue" data-color="#2ea8e5" type="checkbox" disabled="disabled" onclick="AnnotationNoteSyncPreferences.handleLiveSettingChange('color');" onchange="AnnotationNoteSyncPreferences.handleLiveSettingChange('color');" />
+					<html:span style="display: inline-block; width: 1em; height: 1em; border-radius: 999px; border: 1px solid rgba(0, 0, 0, 0.18); background: #2ea8e5; margin-right: 0.45em;"></html:span>
+					<html:span>Blue (#2ea8e5)</html:span>
+				</html:label>
+				<html:label style="display: flex; align-items: center; gap: 0.45em; cursor: pointer;">
+					<html:input id="annotation-note-sync-color-purple" data-color="#a28ae5" type="checkbox" disabled="disabled" onclick="AnnotationNoteSyncPreferences.handleLiveSettingChange('color');" onchange="AnnotationNoteSyncPreferences.handleLiveSettingChange('color');" />
+					<html:span style="display: inline-block; width: 1em; height: 1em; border-radius: 999px; border: 1px solid rgba(0, 0, 0, 0.18); background: #a28ae5; margin-right: 0.45em;"></html:span>
+					<html:span>Purple (#a28ae5)</html:span>
+				</html:label>
+				<html:label style="display: flex; align-items: center; gap: 0.45em; cursor: pointer;">
+					<html:input id="annotation-note-sync-color-magenta" data-color="#e56eee" type="checkbox" disabled="disabled" onclick="AnnotationNoteSyncPreferences.handleLiveSettingChange('color');" onchange="AnnotationNoteSyncPreferences.handleLiveSettingChange('color');" />
+					<html:span style="display: inline-block; width: 1em; height: 1em; border-radius: 999px; border: 1px solid rgba(0, 0, 0, 0.18); background: #e56eee; margin-right: 0.45em;"></html:span>
+					<html:span>Magenta (#e56eee)</html:span>
+				</html:label>
+				<html:label style="display: flex; align-items: center; gap: 0.45em; cursor: pointer;">
+					<html:input id="annotation-note-sync-color-orange" data-color="#f19837" type="checkbox" disabled="disabled" onclick="AnnotationNoteSyncPreferences.handleLiveSettingChange('color');" onchange="AnnotationNoteSyncPreferences.handleLiveSettingChange('color');" />
+					<html:span style="display: inline-block; width: 1em; height: 1em; border-radius: 999px; border: 1px solid rgba(0, 0, 0, 0.18); background: #f19837; margin-right: 0.45em;"></html:span>
+					<html:span>Orange (#f19837)</html:span>
+				</html:label>
+				<html:label style="display: flex; align-items: center; gap: 0.45em; cursor: pointer;">
+					<html:input id="annotation-note-sync-color-gray" data-color="#aaaaaa" type="checkbox" disabled="disabled" onclick="AnnotationNoteSyncPreferences.handleLiveSettingChange('color');" onchange="AnnotationNoteSyncPreferences.handleLiveSettingChange('color');" />
+					<html:span style="display: inline-block; width: 1em; height: 1em; border-radius: 999px; border: 1px solid rgba(0, 0, 0, 0.18); background: #aaaaaa; margin-right: 0.45em;"></html:span>
+					<html:span>Gray (#aaaaaa)</html:span>
+				</html:label>
+			</vbox>
+			<html:p id="annotation-note-sync-color-help" style="margin-top: 0.5em;">
+				No colors selected. With the filter enabled, no annotations will sync.
+			</html:p>
+		</groupbox>
+
+	<groupbox>
+		<label value="Synced note template" />
+		<html:p>
+			Write the note template as plain text. Use placeholders such as
+			<html:code>{{primaryTextQuoted}}</html:code>,
+			<html:code>{{citation}}</html:code>,
+			<html:code>{{highlight}}</html:code>, and
+			<html:code>{{pdfLink}}</html:code>.
+			<html:code>{{citation}}</html:code> already includes Zotero's native parentheses.
+		</html:p>
+			<html:textarea
+					id="annotation-note-sync-template"
+					rows="8"
+					style="width: 100%; min-height: 12em; font-family: monospace;"
+					oninput="AnnotationNoteSyncPreferences.handleLiveSettingChange('template');"
+				/>
+		<html:p id="annotation-note-sync-status" style="margin-top: 0.5em;"></html:p>
+	</groupbox>
+
+	<groupbox>
+		<label value="Useful placeholders" />
+		<html:p>
+			<html:code>{{primaryText}}</html:code>,
+			<html:code>{{primaryTextQuoted}}</html:code>,
+			<html:code>{{annotationText}}</html:code>,
+			<html:code>{{annotationTextQuoted}}</html:code>,
+			<html:code>{{highlightTextQuoted}}</html:code>,
+			<html:code>{{annotationComment}}</html:code>,
+			<html:code>{{citationText}}</html:code>,
+			<html:code>{{citation}}</html:code>,
+			<html:code>{{citationLink}}</html:code>,
+			<html:code>{{highlight}}</html:code>,
+			<html:code>{{highlightQuoted}}</html:code>,
+			<html:code>{{pdfLink}}</html:code>,
+			<html:code>{{itemSelectURI}}</html:code>,
+			<html:code>{{pdfOpenURI}}</html:code>,
+			<html:code>{{pageLabel}}</html:code>,
+			<html:code>{{firstCreator}}</html:code>,
+			<html:code>{{year}}</html:code>
+		</html:p>
+	</groupbox>
+
+	<groupbox>
+		<label value="Default compact template" />
+		<html:pre style="white-space: pre-wrap;">{{primaryTextQuoted}} {{citation}}</html:pre>
+	</groupbox>
+</vbox>
