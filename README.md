@@ -68,8 +68,8 @@ The default compact template is:
 ### Clone
 
 ```bash
-git clone <your-repo-url> annosync
-cd annosync
+git clone https://github.com/koenigderorangen/AnnoSync.git
+cd AnnoSync
 ```
 
 ### Build
@@ -78,7 +78,7 @@ cd annosync
 ./make-xpi.sh
 ```
 
-The build script reads the version from `manifest.json` and creates an `.xpi` named like `annosync-0.1.xpi`.
+The build script reads the version from `manifest.json` and creates an `.xpi` named like `annosync-0.1.1.xpi`.
 
 ### Main files
 
