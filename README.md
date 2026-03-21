@@ -1,5 +1,9 @@
 # AnnoSync
 
+<p align="center">
+  <img src="icons/annotation-note-sync.svg" alt="AnnoSync icon" width="128">
+</p>
+
 AnnoSync is a Zotero 8 plugin that turns PDF annotations into synced Zotero notes.
 
 It is built for a lightweight annotation workflow: highlight or comment in Zotero's PDF reader, and AnnoSync creates or refreshes one managed note per annotation. The generated note can include native Zotero citation spans, internal Zotero links, mirrored annotation tags, and a user-editable template.
