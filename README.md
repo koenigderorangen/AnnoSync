@@ -94,24 +94,6 @@ The build script reads the version from `manifest.json` and creates an `.xpi` na
 4. Run `./make-xpi.sh`
 5. Reinstall the generated `.xpi` in Zotero
 
-## Releases
-
-This repository includes GitHub Actions for CI and release packaging.
-
-- Every push and pull request runs a build check
-- Pushing a tag like `v0.1` creates a GitHub Release and uploads the built `.xpi`
-
-Release flow:
-
-```bash
-git add .
-git commit -m "Release v0.1"
-git tag v0.1
-git push origin main --tags
-```
-
-The release workflow expects the Git tag to match the version in `manifest.json`.
-
 ## Notes
 
 - Managed notes are refreshed when the source annotation changes

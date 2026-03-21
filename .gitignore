@@ -1,3 +1,7 @@
 *.xpi
 .build-xpi/
 .DS_Store
+*.aux
+*.log
+*.pdf
+*.tex
