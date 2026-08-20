@@ -18,7 +18,7 @@ It is built for a lightweight annotation workflow: highlight or comment in Zoter
 - Adds a reader context-menu action to resync selected annotations manually
 - Uses Zotero's internal links for item and PDF targets
 - Deletes the counterpart automatically: removing a highlight deletes its synced note, and removing a synced note deletes the highlight (toggleable in settings)
-- Quotes highlighted text with plain `"..."` quotes and Zotero's native, color-linked highlight span, so the quote in the note carries the same highlight color as the PDF; changing a highlight's color updates the note's quote color on the next sync
+- Quotes highlighted text with plain `"..."` quotes inside Zotero's native highlight/underline span, colored to match the highlight (50% opacity, same as Zotero's own "Apply Annotation Colors") or underline; changing a highlight's color updates the note's quote color on the next sync
 - Tracks the annotation ↔ note link as a Zotero relation instead of only inside the note's HTML, so editing a managed note (adding a line, etc.) no longer breaks the sync link
 
 ## Install

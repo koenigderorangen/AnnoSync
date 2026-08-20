@@ -1136,7 +1136,7 @@ var AnnotationNoteSync = {
 				+ '" data-annotation="'
 				+ annotationData
 				+ '">'
-				+ textHTML
+				+ this.buildColoredAnnotationHTML(annotationType, annotationColor, textHTML)
 				+ "</span>";
 			highlightQuotedHTML =
 				'<span class="'
@@ -1144,9 +1144,11 @@ var AnnotationNoteSync = {
 				+ '" data-annotation="'
 				+ annotationData
 				+ '">'
-				+ '"'
-				+ textHTML
-				+ '"'
+				+ this.buildColoredAnnotationHTML(
+					annotationType,
+					annotationColor,
+					'"' + textHTML + '"',
+				)
 				+ "</span>";
 		}
 
@@ -1161,6 +1163,40 @@ var AnnotationNoteSync = {
 			commentHTML,
 			citationItems,
 		};
+	},
+
+	// Zotero's note editor doesn't color a highlight/underline span from the
+	// annotation color embedded in its `data-annotation` JSON alone -- that
+	// data only feeds the editor's manual "Apply Annotation Colors" action,
+	// which works by adding a nested backgroundColor/underline *mark*
+	// (its own separate element) around the text. This reproduces that
+	// nested element directly, matching Zotero's own color format for each
+	// mark: a semi-transparent background for highlights (50% alpha, same
+	// as the editor's color picker), and a solid text-decoration-color for
+	// underlines.
+	buildColoredAnnotationHTML(annotationType, color, innerHTML) {
+		let normalizedColor = String(color || "").trim();
+		if (!/^#[0-9a-fA-F]{6}$/.test(normalizedColor)) {
+			return innerHTML;
+		}
+
+		if (annotationType === "underline") {
+			return (
+				'<u style="text-decoration-color: '
+				+ this.escapeAttribute(normalizedColor)
+				+ '">'
+				+ innerHTML
+				+ "</u>"
+			);
+		}
+
+		return (
+			'<span style="background-color: '
+			+ this.escapeAttribute(normalizedColor + "80")
+			+ '">'
+			+ innerHTML
+			+ "</span>"
+		);
 	},
 
 	renderTemplate(template, context) {
