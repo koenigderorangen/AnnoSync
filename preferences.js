@@ -4,6 +4,7 @@ var AnnotationNoteSyncPreferences = {
 	templatePref: "extensions.annosync.noteTemplate",
 	filterByColorPref: "extensions.annosync.filterByColor",
 	allowedColorsPref: "extensions.annosync.allowedColors",
+	deleteSyncedOnRemovePref: "extensions.annosync.deleteSyncedOnRemove",
 	settingsMigrationVersionPref: "extensions.annosync.settingsMigrationVersion",
 	syncSettingsConfiguredPref: "extensions.annosync.syncSettingsConfigured",
 	currentSettingsMigrationVersion: 3,
@@ -38,12 +39,16 @@ var AnnotationNoteSyncPreferences = {
 		let colorHelp = document.getElementById(
 			"annotation-note-sync-color-help",
 		);
+		let deleteSyncedCheckbox = document.getElementById(
+			"annotation-note-sync-delete-synced-on-remove",
+		);
 		if (
 			!textarea
 			|| !status
 			|| !filterCheckbox
 			|| !colorContainer
 			|| !colorHelp
+			|| !deleteSyncedCheckbox
 		) {
 			return;
 		}
@@ -59,6 +64,7 @@ var AnnotationNoteSyncPreferences = {
 		textarea.value = this.normalizeTemplate(templateValue);
 		this.setCheckboxState(filterCheckbox, this.getStoredFilterByColor());
 		this.setSelectedColors(this.getStoredAllowedColors());
+		this.setCheckboxState(deleteSyncedCheckbox, this.getStoredDeleteSyncedOnRemove());
 		this.applyFilterUIState(filterCheckbox.checked);
 		this.updateSelectedColorSummary(filterCheckbox.checked);
 		status.textContent =
@@ -87,7 +93,10 @@ var AnnotationNoteSyncPreferences = {
 			"annotation-note-sync-filter-by-color",
 		);
 		let status = document.getElementById("annotation-note-sync-status");
-		if (!textarea || !filterCheckbox || !status) {
+		let deleteSyncedCheckbox = document.getElementById(
+			"annotation-note-sync-delete-synced-on-remove",
+		);
+		if (!textarea || !filterCheckbox || !status || !deleteSyncedCheckbox) {
 			return;
 		}
 
@@ -115,6 +124,11 @@ var AnnotationNoteSyncPreferences = {
 		Zotero.Prefs.set(
 			this.allowedColorsPref,
 			this.getSelectedColors().join(","),
+			true,
+		);
+		Zotero.Prefs.set(
+			this.deleteSyncedOnRemovePref,
+			!!deleteSyncedCheckbox.checked,
 			true,
 		);
 		Zotero.Prefs.set(
@@ -175,6 +189,18 @@ var AnnotationNoteSyncPreferences = {
 		}
 		catch (_error) {
 			return [...this.defaultAllowedColors];
+		}
+	},
+
+	getStoredDeleteSyncedOnRemove() {
+		try {
+			if (!Zotero.Prefs.prefHasUserValue(this.deleteSyncedOnRemovePref, true)) {
+				return true;
+			}
+			return !!Zotero.Prefs.get(this.deleteSyncedOnRemovePref, true);
+		}
+		catch (_error) {
+			return true;
 		}
 	},
 

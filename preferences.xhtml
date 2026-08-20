@@ -69,6 +69,24 @@
 		</groupbox>
 
 	<groupbox>
+		<label value="Deletion sync" />
+		<html:label style="display: flex; align-items: center; gap: 0.6em; cursor: pointer;">
+			<html:input
+				id="annotation-note-sync-delete-synced-on-remove"
+				type="checkbox"
+				onclick="AnnotationNoteSyncPreferences.handleLiveSettingChange('deleteSyncedOnRemove');"
+				onchange="AnnotationNoteSyncPreferences.handleLiveSettingChange('deleteSyncedOnRemove');"
+			/>
+			<html:span>Delete the counterpart when a highlight or its note is removed</html:span>
+		</html:label>
+		<html:p>
+			When enabled, deleting a highlight also removes its synced note, and deleting a
+			synced note also removes the highlight it came from. Moving either one to the
+			trash removes the other immediately.
+		</html:p>
+	</groupbox>
+
+	<groupbox>
 		<label value="Synced note template" />
 		<html:p>
 			Write the note template as plain text. Use placeholders such as

@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "AnnoSync",
-  "version": "0.1.1",
+  "version": "0.1.6",
   "description": "Generate synced Zotero notes from annotations, with native citations, tag mirroring, and color-based filters.",
   "icons": {
     "48": "icons/annotation-note-sync.svg",
@@ -13,7 +13,7 @@
       "id": "annosync@koenigderorangen",
       "update_url": "https://example.com/annotation-note-sync/updates.json",
       "strict_min_version": "8.0",
-      "strict_max_version": "8.99.*"
+      "strict_max_version": "9.99.*"
     }
   }
 }

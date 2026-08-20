@@ -5,12 +5,30 @@ var AnnotationNoteSync = {
 	filterByColorPref: "extensions.annosync.filterByColor",
 	allowedColorsPref: "extensions.annosync.allowedColors",
 	deleteExcludedNotePref: "extensions.annosync.deleteExcludedNote",
+	deleteSyncedOnRemovePref: "extensions.annosync.deleteSyncedOnRemove",
+	relationBackfillVersionPref: "extensions.annosync.relationBackfillVersion",
+	// Bump this whenever a rendering change (quote style, highlight color,
+	// etc.) needs every already-synced note regenerated automatically, not
+	// just newly-synced ones. Comparing against a stored version (rather
+	// than a one-shot "done" flag) makes each bump re-run the backfill for
+	// everyone, including users who already ran an earlier version of it.
+	currentRelationBackfillVersion: 2,
 	settingsMigrationVersionPref: "extensions.annosync.settingsMigrationVersion",
 	syncSettingsConfiguredPref: "extensions.annosync.syncSettingsConfigured",
 	currentSettingsMigrationVersion: 3,
 	defaultTemplate:
 		"{{primaryTextQuoted}} {{citation}}",
 	defaultAllowedColors: [],
+	// Tracks the annotation -> managed note link as a Zotero relation
+	// (stored on the note, pointing at the annotation's URI) instead of
+	// solely inside the note's HTML content. Zotero's note editor doesn't
+	// preserve unrecognized custom HTML attributes once a note is edited,
+	// which used to break the link as soon as a user typed anything into a
+	// managed note. Relations live in a separate table and survive content
+	// edits. Must use one of Zotero.Relations' registered namespace
+	// prefixes ('dc', 'owl', 'mendeleyDB', 'zotero') -- an arbitrary prefix
+	// makes Zotero.Relations.getByPredicateAndObject() throw.
+	sourceAnnotationRelationPredicate: "zotero:annoSyncSourceAnnotation",
 	colorAliases: {
 		"#ff8c19": "#f19837",
 		"#999999": "#aaaaaa",
@@ -33,6 +51,7 @@ var AnnotationNoteSync = {
 	notifierID: null,
 	prefObserverIDs: [],
 	processingAnnotationIDs: new Set(),
+	processingDeletionKeys: new Set(),
 	prefResyncTimer: null,
 	readerAnnotationContextMenuHandler: null,
 
@@ -95,6 +114,16 @@ var AnnotationNoteSync = {
 		}
 		this.started = true;
 		this.log("Notifier registered");
+
+		// One-time, non-blocking: backfill the relation-based annotation link
+		// onto notes synced by older AnnoSync versions, which only recorded it
+		// as HTML content that note editing could silently strip.
+		this.ensureRelationBackfill().catch((error) => {
+			this.log(
+				"Relation backfill failed: "
+					+ (error && error.stack ? error.stack : error),
+			);
+		});
 	},
 
 	shutdown() {
@@ -121,6 +150,7 @@ var AnnotationNoteSync = {
 			this.prefResyncTimer = null;
 		}
 		this.processingAnnotationIDs.clear();
+		this.processingDeletionKeys.clear();
 		this.started = false;
 	},
 
@@ -139,6 +169,37 @@ var AnnotationNoteSync = {
 		}, 600);
 	},
 
+	async ensureRelationBackfill() {
+		let currentVersion = 0;
+		try {
+			if (Zotero.Prefs.prefHasUserValue(this.relationBackfillVersionPref, true)) {
+				currentVersion = Number(
+					Zotero.Prefs.get(this.relationBackfillVersionPref, true) || 0,
+				);
+			}
+		}
+		catch (_error) {
+			// Treat an unreadable pref as "not done yet" and try the backfill.
+		}
+
+		if (currentVersion >= this.currentRelationBackfillVersion) {
+			return;
+		}
+
+		await this.resyncAllManagedAnnotations();
+
+		try {
+			Zotero.Prefs.set(
+				this.relationBackfillVersionPref,
+				this.currentRelationBackfillVersion,
+				true,
+			);
+		}
+		catch (_error) {
+			// If this fails to persist, the backfill just runs again next startup.
+		}
+	},
+
 	async resyncAllManagedAnnotations() {
 		this.log("Resyncing managed annotations after preference change");
 		for (let library of Zotero.Libraries.getAll()) {
@@ -152,18 +213,37 @@ var AnnotationNoteSync = {
 	},
 
 	notifierCallback: {
-		notify: async (event, type, ids) => {
+		notify: async (event, type, ids, extraData) => {
 			if (type !== "item") {
-				return;
-			}
-			if (event !== "add" && event !== "modify") {
 				return;
 			}
 
 			try {
-				let items = await Zotero.Items.getAsync(ids);
-				for (let item of items) {
-					await AnnotationNoteSync.syncAnnotationItem(item);
+				if (event === "add" || event === "modify") {
+					let items = await Zotero.Items.getAsync(ids);
+					for (let item of items) {
+						await AnnotationNoteSync.syncAnnotationItem(item);
+					}
+				}
+				// Fires when an item is moved to the trash. Its data (including a
+				// managed note's HTML or an annotation's key) is still loadable here,
+				// which is what makes the counterpart lookup possible.
+				else if (event === "trash") {
+					let items = await Zotero.Items.getAsync(ids);
+					for (let item of items) {
+						await AnnotationNoteSync.handleTrashedItem(item);
+					}
+				}
+				// Fires on permanent erase. The item itself is already gone; only
+				// `extraData[id]` (libraryID/key) survives, so this only covers the
+				// annotation -> note direction (see handleDeletedItem).
+				else if (event === "delete") {
+					for (let id of ids) {
+						await AnnotationNoteSync.handleDeletedItem(
+							id,
+							extraData && extraData[id],
+						);
+					}
 				}
 			}
 			catch (error) {
@@ -289,6 +369,197 @@ var AnnotationNoteSync = {
 		}
 	},
 
+	// Called when an item is moved to the trash. Cascades removal in both
+	// directions: trashing an annotation removes its managed note, and
+	// trashing a managed note removes its source annotation.
+	async handleTrashedItem(item) {
+		if (!item || !this.getDeleteSyncedOnRemoveEnabled()) {
+			return;
+		}
+
+		if (this.isAnnotationItem(item)) {
+			await this.deleteManagedNoteForAnnotation(item);
+			return;
+		}
+
+		if (typeof item.isNote === "function" && item.isNote()) {
+			await this.deleteSourceAnnotationForNote(item);
+		}
+	},
+
+	// Called when an item is permanently erased. The item itself can no
+	// longer be loaded, so this only covers the annotation -> note
+	// direction, using the libraryID/key Zotero still hands us in
+	// `extraData`. A permanently erased managed note can't be traced back
+	// to its source annotation this way, since its content (holding the
+	// legacy source marker) is already gone; that direction is instead
+	// handled while the note is still in the trash, in handleTrashedItem().
+	async handleDeletedItem(id, info) {
+		if (!info || !info.libraryID || !info.key || !this.getDeleteSyncedOnRemoveEnabled()) {
+			return;
+		}
+
+		let cascadeKey = info.libraryID + ":" + info.key;
+		if (this.processingDeletionKeys.has(cascadeKey)) {
+			return;
+		}
+
+		this.processingDeletionKeys.add(cascadeKey);
+		try {
+			let managedNotes = await Zotero.Relations.getByPredicateAndObject(
+				"item",
+				this.sourceAnnotationRelationPredicate,
+				this.buildItemURI(info.libraryID, info.key),
+			);
+			if (!managedNotes || !managedNotes.length) {
+				let legacyNote = await this.findLegacyManagedNoteBySourceKey(
+					info.libraryID,
+					info.key,
+				);
+				managedNotes = legacyNote ? [legacyNote] : [];
+			}
+
+			for (let managedNote of managedNotes) {
+				if (!managedNote || !managedNote.id) {
+					continue;
+				}
+				await managedNote.eraseTx();
+				this.log(
+					"Deleted managed note " +
+						managedNote.id +
+						" because source annotation " +
+						cascadeKey +
+						" was deleted",
+				);
+			}
+		}
+		catch (error) {
+			this.log(
+				"Failed cascading annotation deletion for " +
+					cascadeKey +
+					": " +
+					(error && error.stack ? error.stack : error),
+			);
+		}
+		finally {
+			this.processingDeletionKeys.delete(cascadeKey);
+		}
+	},
+
+	async deleteSourceAnnotationForNote(noteItem) {
+		let sourceKeys = this.getSourceAnnotationKeysFromRelations(noteItem);
+		if (!sourceKeys.length) {
+			let legacyKey = this.parseLegacySourceAnnotationKey(noteItem);
+			if (legacyKey) {
+				sourceKeys = [legacyKey];
+			}
+		}
+
+		for (let sourceKey of sourceKeys) {
+			let cascadeKey = sourceKey.libraryID + ":" + sourceKey.key;
+			if (this.processingDeletionKeys.has(cascadeKey)) {
+				continue;
+			}
+
+			this.processingDeletionKeys.add(cascadeKey);
+			try {
+				let annotationItem = await Zotero.Items.getByLibraryAndKeyAsync(
+					sourceKey.libraryID,
+					sourceKey.key,
+				);
+				if (annotationItem && annotationItem.id) {
+					await annotationItem.eraseTx();
+					this.log(
+						"Deleted source annotation " +
+							cascadeKey +
+							" because its managed note was removed",
+					);
+				}
+			}
+			catch (error) {
+				this.log(
+					"Failed cascading note deletion for " +
+						cascadeKey +
+						": " +
+						(error && error.stack ? error.stack : error),
+				);
+			}
+			finally {
+				this.processingDeletionKeys.delete(cascadeKey);
+			}
+		}
+	},
+
+	getSourceAnnotationKeysFromRelations(noteItem) {
+		if (!noteItem || typeof noteItem.getRelationsByPredicate !== "function") {
+			return [];
+		}
+
+		let uris = noteItem.getRelationsByPredicate(this.sourceAnnotationRelationPredicate) || [];
+		return uris
+			.map((uri) => {
+				try {
+					return Zotero.URI.getURIItemLibraryKey(uri);
+				}
+				catch (_error) {
+					return null;
+				}
+			})
+			.filter(Boolean);
+	},
+
+	// Legacy fallback for notes synced before the annotation link moved to
+	// a Zotero relation, when it was only recorded in the note's HTML.
+	parseLegacySourceAnnotationKey(noteItem) {
+		if (!noteItem || typeof noteItem.getNote !== "function") {
+			return null;
+		}
+
+		let noteHTML = noteItem.getNote() || "";
+		let match = noteHTML.match(/Source annotation key: (\d+):([A-Za-z0-9]+)\./);
+		if (!match) {
+			return null;
+		}
+
+		return { libraryID: Number(match[1]), key: match[2] };
+	},
+
+	// Legacy fallback for locating a managed note by scanning note content
+	// for the old HTML marker, used only when no relation-based match exists
+	// (e.g. a note synced by an older AnnoSync version that hasn't been
+	// resynced since, whose annotation was then deleted before that could
+	// happen).
+	async findLegacyManagedNoteBySourceKey(libraryID, annotationKey) {
+		let marker = this.getSourceMarkerForKey(libraryID, annotationKey);
+		let items = await Zotero.Items.getAll(libraryID, false, false);
+		for (let item of items) {
+			if (typeof item.isNote !== "function" || !item.isNote()) {
+				continue;
+			}
+			let noteHTML = item.getNote() || "";
+			if (noteHTML.includes(marker)) {
+				return item;
+			}
+		}
+		return null;
+	},
+
+	buildItemURI(libraryID, key) {
+		return Zotero.URI.getLibraryURI(libraryID) + "/items/" + key;
+	},
+
+	getDeleteSyncedOnRemoveEnabled() {
+		try {
+			if (!Zotero.Prefs.prefHasUserValue(this.deleteSyncedOnRemovePref, true)) {
+				return true;
+			}
+			return !!Zotero.Prefs.get(this.deleteSyncedOnRemovePref, true);
+		}
+		catch (_error) {
+			return true;
+		}
+	},
+
 	async syncAnnotationItem(item, options = {}) {
 		if (!this.isAnnotationItem(item)) {
 			return;
@@ -327,6 +598,7 @@ var AnnotationNoteSync = {
 			}
 
 			noteItem.setNote(noteHTML);
+			this.ensureManagedNoteRelation(noteItem, item);
 			this.syncNoteTags(noteItem, this.getTagNames(item));
 			await noteItem.saveTx();
 			this.log(
@@ -420,6 +692,25 @@ var AnnotationNoteSync = {
 	},
 
 	async findManagedNote(annotationItem, noteParentItem) {
+		let annotationURI = Zotero.URI.getItemURI(annotationItem);
+		let relatedNotes = await Zotero.Relations.getByPredicateAndObject(
+			"item",
+			this.sourceAnnotationRelationPredicate,
+			annotationURI,
+		);
+		if (relatedNotes && relatedNotes.length) {
+			return relatedNotes[0];
+		}
+
+		// Fall back to the legacy HTML-marker lookup for notes synced by an
+		// older version of AnnoSync, before the annotation link was tracked
+		// as a Zotero relation instead of embedded in the note's HTML
+		// content. The caller re-saves the note after this, which backfills
+		// the relation via ensureManagedNoteRelation().
+		return this.findLegacyManagedNote(annotationItem, noteParentItem);
+	},
+
+	async findLegacyManagedNote(annotationItem, noteParentItem) {
 		if (!noteParentItem || typeof noteParentItem.getNotes !== "function") {
 			return null;
 		}
@@ -438,6 +729,23 @@ var AnnotationNoteSync = {
 		}
 
 		return null;
+	},
+
+	// Adds (and, if stale, removes) the Zotero relation that links a managed
+	// note back to its source annotation. Stored on the note, not the
+	// annotation, so cascading deletes and re-syncs can find the note by
+	// annotation URI without depending on the note's HTML content.
+	ensureManagedNoteRelation(noteItem, annotationItem) {
+		let annotationURI = Zotero.URI.getItemURI(annotationItem);
+		let existingURIs = noteItem.getRelationsByPredicate(
+			this.sourceAnnotationRelationPredicate,
+		);
+		for (let uri of existingURIs) {
+			if (uri !== annotationURI) {
+				noteItem.removeRelation(this.sourceAnnotationRelationPredicate, uri);
+			}
+		}
+		noteItem.addRelation(this.sourceAnnotationRelationPredicate, annotationURI);
 	},
 
 	async deleteManagedNoteForAnnotation(annotationItem) {
@@ -478,11 +786,15 @@ var AnnotationNoteSync = {
 	},
 
 	getSourceMarker(annotationItem) {
+		return this.getSourceMarkerForKey(annotationItem.libraryID, annotationItem.key);
+	},
+
+	getSourceMarkerForKey(libraryID, annotationKey) {
 		return (
 			"Managed by AnnoSync. Source annotation key: "
-			+ annotationItem.libraryID
+			+ libraryID
 			+ ":"
-			+ annotationItem.key
+			+ annotationKey
 			+ "."
 		);
 	},
@@ -736,10 +1048,14 @@ var AnnotationNoteSync = {
 			year,
 			citationText,
 			primaryText,
-			primaryTextQuoted: this.wrapInGermanQuotes(primaryText),
-			annotationTextQuoted: this.wrapInGermanQuotes(annotationText),
-			highlightTextQuoted: this.wrapInGermanQuotes(annotationText),
-			commentQuoted: this.wrapInGermanQuotes(annotationComment),
+			primaryTextQuoted: this.buildPrimaryTextQuotedHTML(
+				annotationText,
+				annotationComment,
+				nativeNoteData.highlightQuotedHTML,
+			),
+			annotationTextQuoted: this.wrapInQuotes(annotationText),
+			highlightTextQuoted: this.wrapInQuotes(annotationText),
+			commentQuoted: this.wrapInQuotes(annotationComment),
 			itemKey: sourceItemKey,
 			attachmentKey,
 			annotationKey,
@@ -837,7 +1153,7 @@ var AnnotationNoteSync = {
 				+ '" data-annotation="'
 				+ annotationData
 				+ '">'
-				+ textHTML
+				+ this.buildColoredAnnotationHTML(annotationType, annotationColor, textHTML)
 				+ "</span>";
 			highlightQuotedHTML =
 				'<span class="'
@@ -845,9 +1161,11 @@ var AnnotationNoteSync = {
 				+ '" data-annotation="'
 				+ annotationData
 				+ '">'
-				+ this.escapeHTML(Zotero.getString("punctuation.openingQMark"))
-				+ textHTML
-				+ this.escapeHTML(Zotero.getString("punctuation.closingQMark"))
+				+ this.buildColoredAnnotationHTML(
+					annotationType,
+					annotationColor,
+					'"' + textHTML + '"',
+				)
 				+ "</span>";
 		}
 
@@ -862,6 +1180,40 @@ var AnnotationNoteSync = {
 			commentHTML,
 			citationItems,
 		};
+	},
+
+	// Zotero's note editor doesn't color a highlight/underline span from the
+	// annotation color embedded in its `data-annotation` JSON alone -- that
+	// data only feeds the editor's manual "Apply Annotation Colors" action,
+	// which works by adding a nested backgroundColor/underline *mark*
+	// (its own separate element) around the text. This reproduces that
+	// nested element directly, matching Zotero's own color format for each
+	// mark: a semi-transparent background for highlights (50% alpha, same
+	// as the editor's color picker), and a solid text-decoration-color for
+	// underlines.
+	buildColoredAnnotationHTML(annotationType, color, innerHTML) {
+		let normalizedColor = String(color || "").trim();
+		if (!/^#[0-9a-fA-F]{6}$/.test(normalizedColor)) {
+			return innerHTML;
+		}
+
+		if (annotationType === "underline") {
+			return (
+				'<u style="text-decoration-color: '
+				+ this.escapeAttribute(normalizedColor)
+				+ '">'
+				+ innerHTML
+				+ "</u>"
+			);
+		}
+
+		return (
+			'<span style="background-color: '
+			+ this.escapeAttribute(normalizedColor + "80")
+			+ '">'
+			+ innerHTML
+			+ "</span>"
+		);
 	},
 
 	renderTemplate(template, context) {
@@ -930,6 +1282,7 @@ var AnnotationNoteSync = {
 			"comment",
 			"annotationLink",
 			"pdfLink",
+			"primaryTextQuoted",
 		].includes(key);
 	},
 
@@ -1106,9 +1459,24 @@ var AnnotationNoteSync = {
 		return parts.join(", ");
 	},
 
-	wrapInGermanQuotes(text) {
+	wrapInQuotes(text) {
 		let normalized = this.normalizeWhitespace(text);
-		return normalized ? "„" + normalized + "“" : "";
+		return normalized ? '"' + normalized + '"' : "";
+	},
+
+	// primaryTextQuoted mirrors {{primaryText}}: prefer the highlighted
+	// passage, wrapped in the same native, color-linked span used by
+	// {{highlightQuoted}}, and fall back to the plain (uncolored) comment
+	// text for comment-only annotations that have nothing highlighted.
+	buildPrimaryTextQuotedHTML(annotationText, annotationComment, highlightQuotedHTML) {
+		if (annotationText) {
+			return highlightQuotedHTML || "";
+		}
+
+		let normalizedComment = this.normalizeWhitespace(annotationComment);
+		return normalizedComment
+			? '"' + this.escapeHTML(normalizedComment) + '"'
+			: "";
 	},
 
 	getTagNames(item) {
