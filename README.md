@@ -17,6 +17,7 @@ It is built for a lightweight annotation workflow: highlight or comment in Zoter
 - Supports color-based sync filters
 - Adds a reader context-menu action to resync selected annotations manually
 - Uses Zotero's internal links for item and PDF targets
+- Deletes the counterpart automatically: removing a highlight deletes its synced note, and removing a synced note deletes the highlight (toggleable in settings)
 
 ## Install
 
@@ -47,6 +48,7 @@ There you can:
 - Turn color filtering on or off
 - Choose which annotation colors should sync
 - Edit the synced note template
+- Turn off automatic deletion sync (on by default) if you don't want removing a highlight or note to remove its counterpart
 
 On first install, AnnoSync starts in a safe manual mode:
 
@@ -103,6 +105,7 @@ The build script reads the version from `manifest.json` and creates an `.xpi` na
 - Managed notes are refreshed when the source annotation changes
 - Existing user-managed note content inside a managed note will be overwritten on sync
 - On first install, automatic sync is inactive until at least one sync color is selected
+- Deleting a highlight deletes its managed note, and deleting a managed note deletes the highlight; moving either one to the trash triggers the same cascade immediately. Permanently erasing a managed note without trashing it first (e.g. via a direct API call) can't be traced back to its highlight, since the note's content is already gone by the time AnnoSync sees the deletion — trash it normally instead.
 
 ## References
 

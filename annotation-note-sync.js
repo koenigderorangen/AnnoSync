@@ -5,6 +5,7 @@ var AnnotationNoteSync = {
 	filterByColorPref: "extensions.annosync.filterByColor",
 	allowedColorsPref: "extensions.annosync.allowedColors",
 	deleteExcludedNotePref: "extensions.annosync.deleteExcludedNote",
+	deleteSyncedOnRemovePref: "extensions.annosync.deleteSyncedOnRemove",
 	settingsMigrationVersionPref: "extensions.annosync.settingsMigrationVersion",
 	syncSettingsConfiguredPref: "extensions.annosync.syncSettingsConfigured",
 	currentSettingsMigrationVersion: 3,
@@ -33,6 +34,7 @@ var AnnotationNoteSync = {
 	notifierID: null,
 	prefObserverIDs: [],
 	processingAnnotationIDs: new Set(),
+	processingDeletionKeys: new Set(),
 	prefResyncTimer: null,
 	readerAnnotationContextMenuHandler: null,
 
@@ -121,6 +123,7 @@ var AnnotationNoteSync = {
 			this.prefResyncTimer = null;
 		}
 		this.processingAnnotationIDs.clear();
+		this.processingDeletionKeys.clear();
 		this.started = false;
 	},
 
@@ -152,18 +155,37 @@ var AnnotationNoteSync = {
 	},
 
 	notifierCallback: {
-		notify: async (event, type, ids) => {
+		notify: async (event, type, ids, extraData) => {
 			if (type !== "item") {
-				return;
-			}
-			if (event !== "add" && event !== "modify") {
 				return;
 			}
 
 			try {
-				let items = await Zotero.Items.getAsync(ids);
-				for (let item of items) {
-					await AnnotationNoteSync.syncAnnotationItem(item);
+				if (event === "add" || event === "modify") {
+					let items = await Zotero.Items.getAsync(ids);
+					for (let item of items) {
+						await AnnotationNoteSync.syncAnnotationItem(item);
+					}
+				}
+				// Fires when an item is moved to the trash. Its data (including a
+				// managed note's HTML or an annotation's key) is still loadable here,
+				// which is what makes the counterpart lookup possible.
+				else if (event === "trash") {
+					let items = await Zotero.Items.getAsync(ids);
+					for (let item of items) {
+						await AnnotationNoteSync.handleTrashedItem(item);
+					}
+				}
+				// Fires on permanent erase. The item itself is already gone; only
+				// `extraData[id]` (libraryID/key) survives, so this only covers the
+				// annotation -> note direction (see handleDeletedItem).
+				else if (event === "delete") {
+					for (let id of ids) {
+						await AnnotationNoteSync.handleDeletedItem(
+							id,
+							extraData && extraData[id],
+						);
+					}
 				}
 			}
 			catch (error) {
@@ -286,6 +308,151 @@ var AnnotationNoteSync = {
 			if (annotationItem) {
 				await this.syncAnnotationItem(annotationItem, { forceSync: true });
 			}
+		}
+	},
+
+	// Called when an item is moved to the trash. Cascades removal in both
+	// directions: trashing an annotation removes its managed note, and
+	// trashing a managed note removes its source annotation.
+	async handleTrashedItem(item) {
+		if (!item || !this.getDeleteSyncedOnRemoveEnabled()) {
+			return;
+		}
+
+		if (this.isAnnotationItem(item)) {
+			await this.deleteManagedNoteForAnnotation(item);
+			return;
+		}
+
+		if (typeof item.isNote === "function" && item.isNote()) {
+			await this.deleteSourceAnnotationForNote(item);
+		}
+	},
+
+	// Called when an item is permanently erased. The item itself can no
+	// longer be loaded, so this only covers the annotation -> note
+	// direction, using the libraryID/key Zotero still hands us in
+	// `extraData`. A permanently erased managed note can't be traced back
+	// to its source annotation this way, since its content (holding the
+	// source marker) is already gone; that direction is instead handled
+	// while the note is still in the trash, in handleTrashedItem().
+	async handleDeletedItem(id, info) {
+		if (!info || !info.libraryID || !info.key || !this.getDeleteSyncedOnRemoveEnabled()) {
+			return;
+		}
+
+		let cascadeKey = info.libraryID + ":" + info.key;
+		if (this.processingDeletionKeys.has(cascadeKey)) {
+			return;
+		}
+
+		this.processingDeletionKeys.add(cascadeKey);
+		try {
+			let managedNote = await this.findManagedNoteBySourceKey(
+				info.libraryID,
+				info.key,
+			);
+			if (managedNote && managedNote.id) {
+				await managedNote.eraseTx();
+				this.log(
+					"Deleted managed note " +
+						managedNote.id +
+						" because source annotation " +
+						cascadeKey +
+						" was deleted",
+				);
+			}
+		}
+		catch (error) {
+			this.log(
+				"Failed cascading annotation deletion for " +
+					cascadeKey +
+					": " +
+					(error && error.stack ? error.stack : error),
+			);
+		}
+		finally {
+			this.processingDeletionKeys.delete(cascadeKey);
+		}
+	},
+
+	async deleteSourceAnnotationForNote(noteItem) {
+		let sourceKey = this.parseSourceAnnotationKey(noteItem);
+		if (!sourceKey) {
+			return;
+		}
+
+		let cascadeKey = sourceKey.libraryID + ":" + sourceKey.key;
+		if (this.processingDeletionKeys.has(cascadeKey)) {
+			return;
+		}
+
+		this.processingDeletionKeys.add(cascadeKey);
+		try {
+			let annotationItem = await Zotero.Items.getByLibraryAndKeyAsync(
+				sourceKey.libraryID,
+				sourceKey.key,
+			);
+			if (annotationItem && annotationItem.id) {
+				await annotationItem.eraseTx();
+				this.log(
+					"Deleted source annotation " +
+						cascadeKey +
+						" because its managed note was removed",
+				);
+			}
+		}
+		catch (error) {
+			this.log(
+				"Failed cascading note deletion for " +
+					cascadeKey +
+					": " +
+					(error && error.stack ? error.stack : error),
+			);
+		}
+		finally {
+			this.processingDeletionKeys.delete(cascadeKey);
+		}
+	},
+
+	parseSourceAnnotationKey(noteItem) {
+		if (!noteItem || typeof noteItem.getNote !== "function") {
+			return null;
+		}
+
+		let noteHTML = noteItem.getNote() || "";
+		let match = noteHTML.match(/Source annotation key: (\d+):([A-Za-z0-9]+)\./);
+		if (!match) {
+			return null;
+		}
+
+		return { libraryID: Number(match[1]), key: match[2] };
+	},
+
+	async findManagedNoteBySourceKey(libraryID, annotationKey) {
+		let marker = this.getSourceMarkerForKey(libraryID, annotationKey);
+		let items = await Zotero.Items.getAll(libraryID, false, false);
+		for (let item of items) {
+			if (typeof item.isNote !== "function" || !item.isNote()) {
+				continue;
+			}
+			let noteHTML = item.getNote() || "";
+			if (noteHTML.includes(marker)) {
+				return item;
+			}
+		}
+		return null;
+	},
+
+	getDeleteSyncedOnRemoveEnabled() {
+		try {
+			if (!Zotero.Prefs.prefHasUserValue(this.deleteSyncedOnRemovePref, true)) {
+				return true;
+			}
+			return !!Zotero.Prefs.get(this.deleteSyncedOnRemovePref, true);
+		}
+		catch (_error) {
+			return true;
 		}
 	},
 
@@ -478,11 +645,15 @@ var AnnotationNoteSync = {
 	},
 
 	getSourceMarker(annotationItem) {
+		return this.getSourceMarkerForKey(annotationItem.libraryID, annotationItem.key);
+	},
+
+	getSourceMarkerForKey(libraryID, annotationKey) {
 		return (
 			"Managed by AnnoSync. Source annotation key: "
-			+ annotationItem.libraryID
+			+ libraryID
 			+ ":"
-			+ annotationItem.key
+			+ annotationKey
 			+ "."
 		);
 	},
