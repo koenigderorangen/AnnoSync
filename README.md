@@ -18,6 +18,8 @@ It is built for a lightweight annotation workflow: highlight or comment in Zoter
 - Adds a reader context-menu action to resync selected annotations manually
 - Uses Zotero's internal links for item and PDF targets
 - Deletes the counterpart automatically: removing a highlight deletes its synced note, and removing a synced note deletes the highlight (toggleable in settings)
+- Quotes highlighted text with plain `"..."` quotes and Zotero's native, color-linked highlight span, so the quote in the note carries the same highlight color as the PDF; changing a highlight's color updates the note's quote color on the next sync
+- Tracks the annotation ↔ note link as a Zotero relation instead of only inside the note's HTML, so editing a managed note (adding a line, etc.) no longer breaks the sync link
 
 ## Install
 
@@ -106,6 +108,7 @@ The build script reads the version from `manifest.json` and creates an `.xpi` na
 - Existing user-managed note content inside a managed note will be overwritten on sync
 - On first install, automatic sync is inactive until at least one sync color is selected
 - Deleting a highlight deletes its managed note, and deleting a managed note deletes the highlight; moving either one to the trash triggers the same cascade immediately. Permanently erasing a managed note without trashing it first (e.g. via a direct API call) can't be traced back to its highlight, since the note's content is already gone by the time AnnoSync sees the deletion — trash it normally instead.
+- The annotation ↔ note link is stored as a Zotero relation on the note (not just in its HTML), so it survives editing the note by hand. On first startup after upgrading from an older AnnoSync version, existing managed notes are resynced once automatically to backfill this relation (and to pick up the new plain-quote, color-linked rendering). A note whose link had already broken under an older version (edited before this fix, with no relation and no surviving HTML marker) can't be auto-recovered — resyncing it from the reader's right-click menu will create a fresh managed note alongside it instead of re-linking the edited one.
 
 ## References
 
