@@ -6,7 +6,13 @@ var AnnotationNoteSync = {
 	allowedColorsPref: "extensions.annosync.allowedColors",
 	deleteExcludedNotePref: "extensions.annosync.deleteExcludedNote",
 	deleteSyncedOnRemovePref: "extensions.annosync.deleteSyncedOnRemove",
-	relationBackfillDonePref: "extensions.annosync.relationBackfillDone",
+	relationBackfillVersionPref: "extensions.annosync.relationBackfillVersion",
+	// Bump this whenever a rendering change (quote style, highlight color,
+	// etc.) needs every already-synced note regenerated automatically, not
+	// just newly-synced ones. Comparing against a stored version (rather
+	// than a one-shot "done" flag) makes each bump re-run the backfill for
+	// everyone, including users who already ran an earlier version of it.
+	currentRelationBackfillVersion: 2,
 	settingsMigrationVersionPref: "extensions.annosync.settingsMigrationVersion",
 	syncSettingsConfiguredPref: "extensions.annosync.syncSettingsConfigured",
 	currentSettingsMigrationVersion: 3,
@@ -164,19 +170,30 @@ var AnnotationNoteSync = {
 	},
 
 	async ensureRelationBackfill() {
+		let currentVersion = 0;
 		try {
-			if (Zotero.Prefs.get(this.relationBackfillDonePref, true)) {
-				return;
+			if (Zotero.Prefs.prefHasUserValue(this.relationBackfillVersionPref, true)) {
+				currentVersion = Number(
+					Zotero.Prefs.get(this.relationBackfillVersionPref, true) || 0,
+				);
 			}
 		}
 		catch (_error) {
 			// Treat an unreadable pref as "not done yet" and try the backfill.
 		}
 
+		if (currentVersion >= this.currentRelationBackfillVersion) {
+			return;
+		}
+
 		await this.resyncAllManagedAnnotations();
 
 		try {
-			Zotero.Prefs.set(this.relationBackfillDonePref, true, true);
+			Zotero.Prefs.set(
+				this.relationBackfillVersionPref,
+				this.currentRelationBackfillVersion,
+				true,
+			);
 		}
 		catch (_error) {
 			// If this fails to persist, the backfill just runs again next startup.
